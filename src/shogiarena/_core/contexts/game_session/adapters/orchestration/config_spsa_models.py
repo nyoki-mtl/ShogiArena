@@ -170,6 +170,12 @@ class SpsaRunConfig(BaseModel):
     num_workers: int = Field(default=1, ge=1)
     ltc_regression: LtcRegressionConfig | None = None
 
+    @model_validator(mode="after")
+    def _inherit_timeouts(self) -> Self:
+        self.baseline = [engine.with_inherited_timeouts(self.rules.time_control) for engine in self.baseline]
+        self.tuned = [engine.with_inherited_timeouts(self.rules.time_control) for engine in self.tuned]
+        return self
+
     @field_validator("run_seed")
     @classmethod
     def _validate_run_seed(cls, value: str | None) -> str | None:

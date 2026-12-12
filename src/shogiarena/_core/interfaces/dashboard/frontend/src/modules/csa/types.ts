@@ -6,26 +6,6 @@
  */
 
 /**
- * Phases in which a bridge is still working.
- *
- * Every phase except an observed `bridge_stop` belongs to a live run. Whether a
- * board exists is decided separately by `current_game_id`.
- */
-export const CSA_RUNNING_PHASES: ReadonlySet<string> = new Set([
-    'warming',
-    'connecting',
-    'idle',
-    'waiting_pairing',
-    'agreed',
-    'playing',
-    'closing',
-]);
-
-export function isCsaRunningPhase(phase: unknown): boolean {
-    return typeof phase === 'string' && CSA_RUNNING_PHASES.has(phase);
-}
-
-/**
  * Silence long enough to call a heartbeat-writing bridge dead.
  *
  * The writer's interval is fixed at 60s and deliberately not configurable, so a

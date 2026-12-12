@@ -341,6 +341,113 @@ def test_parallel_resource_preflight_passes_when_capacity_matches_parallelism() 
     preflight_parallel_resource_capacity(_parallel_owner(), pool, _game_specs(3), 3, mode="error")
 
 
+@pytest.mark.parametrize(
+    ("threads", "other_instance", "ponder", "parallelism", "pending", "mode", "should_warn"),
+    [
+        pytest.param((8, 2), None, False, 3, 4, "error", True, id="asymmetric"),
+        pytest.param((8, 2), None, False, 4, 3, "warn", True, id="fewer-pending-games"),
+        pytest.param((4, 4), None, False, 3, 4, "error", False, id="symmetric"),
+        pytest.param((8, 2), "other", False, 3, 4, "error", False, id="separate-instances"),
+        pytest.param((8, 2), None, True, 3, 4, "error", False, id="ponder"),
+        pytest.param((8, 2), None, False, 2, 4, "error", False, id="lower-parallelism"),
+        pytest.param((8, 2), None, False, 3, 2, "error", False, id="lower-pending-count"),
+        pytest.param((8, 2), None, False, 3, 4, "off", False, id="disabled-preflight"),
+    ],
+)
+def test_parallel_resource_preflight_warns_about_peak_search_threads(
+    caplog: pytest.LogCaptureFixture,
+    threads: tuple[int, int],
+    other_instance: str | None,
+    ponder: bool,
+    parallelism: int,
+    pending: int,
+    mode: str,
+    should_warn: bool,
+) -> None:
+    pool = InstancePool()
+    slots = 32 if ponder else 16
+    pool.add_instance(InstanceConfig(name="local", type=InstanceType.LOCAL, engine_dir="", slots=slots, max_engines=8))
+    pool.add_instance(
+        InstanceConfig(name="other", type=InstanceType.SSH, engine_dir="", host="other", slots=16, max_engines=8)
+    )
+    owner = _parallel_owner()
+    owner.engine_configs["dev"].options = {"Threads": threads[0], "USI_Ponder": "false"}
+    owner.engine_configs["base"].options = {"USI_Threads": threads[1], "Ponder": ponder}
+    games = _game_specs(pending)
+    for game in games:
+        game.assigned_instance_white = other_instance
+
+    preflight_parallel_resource_capacity(owner, pool, games, parallelism, mode=mode)
+
+    if should_warn:
+        assert len(caplog.records) == 1
+        assert "24 search threads across 3 concurrent games" in caplog.text
+        assert "16 slots on instance 'local'" in caplog.text
+    else:
+        assert not caplog.records
+
+
+@pytest.mark.parametrize("explicit_ponder_off", [True, False])
+def test_peak_warning_counts_symmetric_games_only_with_known_ponder(
+    caplog: pytest.LogCaptureFixture, explicit_ponder_off: bool
+) -> None:
+    pool = InstancePool()
+    pool.add_instance(InstanceConfig(name="local", type=InstanceType.LOCAL, engine_dir="", slots=16, max_engines=8))
+    owner = _parallel_owner()
+    owner.engine_configs["dev"].options = {"Threads": 8}
+    if explicit_ponder_off:
+        owner.engine_configs["dev"].options["USI_Ponder"] = False
+    owner.engine_configs["base"].options = {"Threads": 2, "USI_Ponder": False}
+    owner.engine_configs["third"] = EngineConfig(name="third", options={"Threads": 2, "USI_Ponder": False})
+    games = _game_specs(3)
+    if explicit_ponder_off:
+        games[-1].black_engine = "third"
+
+    preflight_parallel_resource_capacity(owner, pool, games, 3, mode="error")
+
+    if explicit_ponder_off:
+        assert "18 search threads across 3 concurrent games" in caplog.text
+    else:
+        assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    ("parallelism", "pending"),
+    [(1, 2), (2, 1)],
+    ids=["one-at-a-time", "last-game"],
+)
+def test_peak_warning_covers_single_game_windows(
+    caplog: pytest.LogCaptureFixture, parallelism: int, pending: int
+) -> None:
+    pool = InstancePool()
+    pool.add_instance(InstanceConfig(name="local", type=InstanceType.LOCAL, engine_dir="", slots=6, max_engines=4))
+    owner = _parallel_owner()
+    owner.engine_configs["dev"].options = {"Threads": 8, "Ponder": False}
+    owner.engine_configs["base"].options = {"Threads": 2, "Ponder": False}
+
+    preflight_parallel_resource_capacity(owner, pool, _game_specs(pending), parallelism, mode="error")
+
+    assert "8 search threads across 1 concurrent games" in caplog.text
+    assert "6 slots on instance 'local'" in caplog.text
+
+
+def test_peak_warning_counts_concurrent_ponder_games(caplog: pytest.LogCaptureFixture) -> None:
+    pool = InstancePool()
+    pool.add_instance(InstanceConfig(name="local", type=InstanceType.LOCAL, engine_dir="", slots=10, max_engines=4))
+    owner = _parallel_owner()
+    owner.engine_configs["dev"].options = {"Threads": 8, "Ponder": False}
+    owner.engine_configs["base"].options = {"Threads": 2, "Ponder": False}
+    owner.engine_configs["ponder"] = EngineConfig(name="ponder", options={"Threads": 2, "Ponder": True})
+    games = _game_specs(2)
+    games[1].black_engine = "ponder"
+    games[1].white_engine = "ponder"
+
+    preflight_parallel_resource_capacity(owner, pool, games, 2, mode="error")
+
+    assert "12 search threads across 2 concurrent games" in caplog.text
+    assert "10 slots on instance 'local'" in caplog.text
+
+
 def test_parallel_resource_preflight_rejects_engine_capacity() -> None:
     pool = InstancePool()
     pool.add_instance(InstanceConfig(name="local", type=InstanceType.LOCAL, engine_dir="", slots=16, max_engines=3))

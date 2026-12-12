@@ -168,7 +168,7 @@ function normalizeDetailIncludes(value: unknown): SpsaDetailInclude[] {
     return normalized;
 }
 
-export function normalizePhaseWdlMap(value: unknown): Record<string, SpsaPhaseWdlEntry> {
+function normalizePhaseWdlMap(value: unknown): Record<string, SpsaPhaseWdlEntry> {
     if (!value || typeof value !== 'object') {
         return {};
     }
@@ -806,7 +806,7 @@ export function normalizeUpdatesProgress(raw: unknown, options: { strict?: boole
     } satisfies SpsaUpdateProgress;
 }
 
-export function normalizeVariantGames(raw: unknown): NormalizedSpsaUpdateDetail['games'] {
+function normalizeVariantGames(raw: unknown): NormalizedSpsaUpdateDetail['games'] {
     if (!Array.isArray(raw)) {
         return [];
     }

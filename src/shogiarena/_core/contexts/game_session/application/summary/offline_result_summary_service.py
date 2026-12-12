@@ -34,6 +34,7 @@ class OfflineResultSummaryRequest:
     manifest_status: str | None = None
     is_resumable: bool | None = None
     confidence: float = 0.95
+    speed_base: str | None = None
 
 
 class OfflineResultSummaryService:
@@ -46,7 +47,7 @@ class OfflineResultSummaryService:
     ) -> OfflineResultSummary:
         validate_confidence(request.confidence)
 
-        games = reader.read_games()
+        games = reader.read_games(include_speed=request.speed_base is not None)
         engine_stats: dict[str, EngineResultSummary] = {}
         raw_result_counts: dict[str, int] = {}
         draw_count = 0
@@ -55,6 +56,10 @@ class OfflineResultSummaryService:
             raw_result_counts[row.raw_result] = raw_result_counts.get(row.raw_result, 0) + 1
             black = engine_stats.setdefault(row.black_player, EngineResultSummary(engine=row.black_player))
             white = engine_stats.setdefault(row.white_player, EngineResultSummary(engine=row.white_player))
+
+            if request.speed_base is not None:
+                black.speed.add(row.black_speed)
+                white.speed.add(row.white_speed)
 
             black_score = game_result_score(row.result, Color.BLACK)
             white_score = game_result_score(row.result, Color.WHITE)
@@ -67,6 +72,8 @@ class OfflineResultSummaryService:
             if row.result.is_draw():
                 draw_count += 1
 
+        if request.speed_base is not None and request.speed_base not in engine_stats:
+            raise ValueError(f"Unknown speed base engine: {request.speed_base}")
         engines = tuple(
             self._with_confidence_interval(engine, confidence=request.confidence)
             for engine in sorted(engine_stats.values(), key=lambda item: item.engine)
@@ -86,6 +93,7 @@ class OfflineResultSummaryService:
             failed_games=request.failed_games if request.failed_games is not None else len(request.failures),
             confidence=request.confidence,
             engines=engines,
+            speed_base=engine_stats[request.speed_base] if request.speed_base is not None else None,
             draw_rate=draw_rate,
             raw_result_counts=raw_result_counts,
             failures=tuple(dict(failure) for failure in request.failures),

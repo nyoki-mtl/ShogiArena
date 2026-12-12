@@ -62,7 +62,7 @@ function isCsaState(value: unknown): value is CsaState {
     );
 }
 
-export function extractCsaState(snapshot: unknown): CsaState | null {
+function extractCsaState(snapshot: unknown): CsaState | null {
     if (!isRecord(snapshot)) return null;
     const meta = snapshot.meta;
     if (!isRecord(meta)) return null;

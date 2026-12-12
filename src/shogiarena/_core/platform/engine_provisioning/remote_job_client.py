@@ -184,30 +184,6 @@ class RemoteJobClient:
         )
         return "\n".join(parts)
 
-    def build_prepare_start_command(
-        self,
-        *,
-        job_root: RemotePosixPath,
-        identity: RemoteJobIdentity,
-        spec: GameExecutionSpec,
-        secret_bundle_file: str | None = None,
-    ) -> str:
-        """Build a prepare/start command for optional secret-file transport."""
-
-        return "\n".join(
-            [
-                self.build_prepare_command(
-                    job_root=job_root,
-                    identity=identity,
-                    spec=spec,
-                ),
-                self.build_start_command(
-                    job_root=job_root,
-                    secret_bundle_file=secret_bundle_file,
-                ),
-            ]
-        )
-
     @staticmethod
     def parse_status_response(stdout: str) -> RemoteJobStatus:
         """Parse the last status emitted by a control command."""

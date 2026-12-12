@@ -59,6 +59,19 @@ class EngineConfig(BaseModel):
     instance_id: str | None = None
     cpu_affinity: tuple[int, ...] | None = None
 
+    def with_inherited_timeouts(self, base: TimeControlLimits | None) -> Self:
+        """Keep serialized run inputs and resume hashes consistent with the effective clock."""
+        if base is None or self.time_control is None:
+            return self
+        inherited = base.model_dump(
+            include={"expiry_margin_ms", "max_wait_ms", "should_allow_timeout"},
+            exclude=self.time_control.model_fields_set,
+            exclude_defaults=True,
+        )
+        if not inherited:
+            return self
+        return self.model_copy(update={"time_control": self.time_control.model_copy(update=inherited)})
+
     @field_validator("engine_path", mode="before")
     @classmethod
     def _resolve_engine_path(cls, v: JsonValue | Path | None) -> Path | None:

@@ -80,10 +80,6 @@ def resolve_import_module(current_module: str, node: ast.Import | ast.ImportFrom
     yield from ordered
 
 
-def import_is_type_checking(node: ast.AST, mapping: dict[tuple[int, int], bool]) -> bool:
-    return mapping.get((node.lineno, node.col_offset), False)
-
-
 def map_name_to_module(name: str, module_to_file: dict[str, Path]) -> str | None:
     if not name.startswith(f"{PACKAGE}.") and name != PACKAGE:
         return None

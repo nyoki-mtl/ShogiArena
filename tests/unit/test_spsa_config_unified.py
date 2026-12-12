@@ -168,6 +168,39 @@ def test_spsa_engine_initializes_with_global_time_control(tmp_path: Path) -> Non
     assert orch is not None
 
 
+def test_spsa_serializes_inherited_timeouts_for_both_roles(tmp_path: Path) -> None:
+    engine = write(tmp_path, "cfg/engine.yaml", 'engine_path: "/bin/echo"\n')
+    space = write_space(tmp_path)
+    sfens = write(tmp_path, "sfens.txt", "startpos\n")
+    config_path = write(
+        tmp_path,
+        "cfg/spsa-timeout.yaml",
+        f"""
+        engines:
+          - engine_path: {json.dumps(str(engine))}
+            time_control:
+              node_limit: 100
+              should_allow_timeout: false
+        rules:
+          initial_positions:
+            type: file
+            source: {sfens}
+          time_control:
+            max_wait_ms: 15000
+            should_allow_timeout: true
+        spsa:
+          space: {space}
+          num_updates: 1
+        """,
+    )
+    payload = load_spsa_run_config(config_path).model_dump(mode="json")
+    for role in ("baseline", "tuned"):
+        limits = payload[role][0]["time_control"]
+        assert limits["node_limit"] == 100
+        assert limits["max_wait_ms"] == 15000
+        assert limits["should_allow_timeout"] is False
+
+
 def test_spsa_engine_accepts_go_options(tmp_path: Path) -> None:
     eng_yaml = write(
         tmp_path,

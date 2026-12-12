@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from typing import Any, Protocol, TypeGuard, runtime_checkable
 
 from shogiarena._core.contexts.instances.application.instance_pool import InstancePool, ResourceRequest
-from shogiarena._core.contexts.instances.application.slot_policy import OptionsPort, estimate_required_slots
+from shogiarena._core.contexts.instances.application.slot_policy import (
+    OptionsPort,
+    estimate_required_slots,
+    resolve_search_resources,
+)
 from shogiarena._core.contexts.instances.ports.orchestrator_primitives import make_role_pool_key
 from shogiarena._core.shared.kernel.dispatch_control import GameDispatchStoppedError
 from shogiarena._core.shared.kernel.json_types import JsonObject
@@ -123,12 +127,12 @@ def _require_engine_config(engine_configs: Mapping[str, object], engine_name: st
     return spec_obj
 
 
-def collect_tournament_game_instance_usage(
+def _project_tournament_game_instance_usage(
     orchestrator: Any,
     pool: InstancePool,
     game_spec: _ParallelResourceGamePort,
-) -> dict[str, ResourceRequest]:
-    """Collect projected instance usage for one tournament game."""
+) -> tuple[dict[str, ResourceRequest], dict[str, ResourceRequest]]:
+    """Project reserved resources and peak threads when a game's Ponder settings are known."""
 
     owner = orchestrator
     if not isinstance(owner, _EngineConfigOwnerPort):
@@ -153,7 +157,21 @@ def collect_tournament_game_instance_usage(
         instance_override=game_spec.assigned_instance_white,
         extra_options=build_usi_options(extra_options, white_config),
     )
-    return collect_instance_usage(owner, pool, black_item, white_item)
+    reserved = collect_instance_usage(owner, pool, black_item, white_item)
+    black_threads, black_ponder = resolve_search_resources(black_config, black_item.extra_options)
+    white_threads, white_ponder = resolve_search_resources(white_config, white_item.extra_options)
+    if black_ponder is None or white_ponder is None:
+        return reserved, {}
+    if len(reserved) != 1:
+        return reserved, reserved
+
+    instance_id = next(iter(reserved))
+    if black_ponder or white_ponder:
+        peak_threads = black_threads + white_threads
+    else:
+        peak_threads = max(black_threads, white_threads)
+    peak = ResourceRequest(slots=peak_threads, engines=0)
+    return reserved, {instance_id: peak}
 
 
 def _merge_resource_request(
@@ -239,35 +257,59 @@ def preflight_parallel_resource_capacity(
     *,
     mode: str,
 ) -> None:
-    """Validate that scheduled games can satisfy the requested parallelism."""
+    """Validate reserved capacity and warn about peak search threads before play."""
 
     if mode == "off":
         return
     if mode not in {"warn", "error"}:
         raise ValueError("resource_capacity_preflight must be one of: off, warn, error")
-    if requested_parallelism <= 1 or len(pending_items) < requested_parallelism:
+    window_size = min(requested_parallelism, len(pending_items))
+    if window_size <= 0:
         return
 
-    projected = [collect_tournament_game_instance_usage(orchestrator, pool, game_spec) for game_spec in pending_items]
+    projected = [_project_tournament_game_instance_usage(orchestrator, pool, game_spec) for game_spec in pending_items]
     window: dict[str, ResourceRequest] = {}
+    peak_window: dict[str, ResourceRequest] = {}
     window_ids: list[str] = []
+    peak_issue: _CapacityIssue | None = None
     for index, game_spec in enumerate(pending_items):
-        _merge_resource_request(window, projected[index], multiplier=1)
+        reserved, peak = projected[index]
+        _merge_resource_request(window, reserved, multiplier=1)
+        _merge_resource_request(peak_window, peak, multiplier=1)
         window_ids.append(str(game_spec.game_id))
-        if len(window_ids) > requested_parallelism:
-            remove_index = index - requested_parallelism
-            _merge_resource_request(window, projected[remove_index], multiplier=-1)
+        if len(window_ids) > window_size:
+            expired_reserved, expired_peak = projected[index - window_size]
+            _merge_resource_request(window, expired_reserved, multiplier=-1)
+            _merge_resource_request(peak_window, expired_peak, multiplier=-1)
             window_ids.pop(0)
-        if len(window_ids) < requested_parallelism:
+        if len(window_ids) < window_size:
             continue
-        issue = _first_capacity_issue(pool, window, tuple(window_ids))
+        game_ids = tuple(window_ids)
+        issue = _first_capacity_issue(pool, window, game_ids)
         if issue is None:
+            if peak_issue is None:
+                peak_issue = _first_capacity_issue(pool, peak_window, game_ids)
+            continue
+        if window_size == 1 or window_size < requested_parallelism:
+            # Keep reservation enforcement limited to complete parallel windows.
             continue
         message = _format_capacity_issue(issue, requested_parallelism)
         if mode == "warn":
             logger.warning("%s", message)
             return
         raise RuntimeError(message)
+
+    if peak_issue is not None:
+        logger.warning(
+            "Configured Threads and Ponder can use up to %s search threads across %s concurrent games "
+            "[%s], exceeding the %s slots on instance '%s'. Reduce tournament.num_parallel or engine Threads "
+            "to avoid potential CPU contention.",
+            peak_issue.required,
+            len(peak_issue.game_ids),
+            _format_game_window(peak_issue.game_ids),
+            peak_issue.capacity,
+            peak_issue.instance_id,
+        )
 
     logger.debug(
         "Resource capacity preflight passed for %s pending game(s) at num_parallel=%s",
@@ -386,6 +428,5 @@ async def await_instance_resources(
 __all__ = [
     "await_instance_resources",
     "collect_instance_usage",
-    "collect_tournament_game_instance_usage",
     "preflight_parallel_resource_capacity",
 ]

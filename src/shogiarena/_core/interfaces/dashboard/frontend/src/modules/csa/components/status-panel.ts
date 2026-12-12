@@ -20,7 +20,7 @@ import { formatTimestamp } from '@/modules/games/viewmodel-format';
  */
 
 /** Below this many milliseconds the move deadline is close enough to warn about. */
-export const DEADLINE_CAUTION_MS = 10_000;
+const DEADLINE_CAUTION_MS = 10_000;
 
 export type DeadlineSeverity = 'normal' | 'caution' | 'overdue';
 
@@ -43,7 +43,7 @@ export function formatClockMs(value: number | null): string {
     return `${minutes}:${paddedSeconds}`;
 }
 
-export function formatDurationMs(value: number | null): string {
+function formatDurationMs(value: number | null): string {
     if (value === null || !Number.isFinite(value)) return '—';
     const totalSeconds = Math.floor(Math.max(0, value) / 1000);
     const hours = Math.floor(totalSeconds / 3600);
@@ -344,7 +344,7 @@ function renderRow(state: CsaState, nowMs: number, isExpanded: boolean): string 
 }
 
 /** A DOM id the toggle can point `aria-controls` at. */
-export function detailRowId(runId: string): string {
+function detailRowId(runId: string): string {
     return `csa-detail-${runId.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 }
 

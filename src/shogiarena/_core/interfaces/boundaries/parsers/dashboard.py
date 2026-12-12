@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol, cast
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import ValidationError
 
 from shogiarena._core.contexts.tournament.application.entrypoints import build_tournament_run_config
 from shogiarena._core.interfaces.cli.config_file_loaders import parse_spsa_config_file, parse_tournament_config_file
@@ -20,19 +20,6 @@ from shogiarena._core.shared.kernel.scalar_coercion.api import coerce_int, coerc
 
 _VALID_DASHBOARD_PROFILES: set[str] = {"tournament", "spsa", "match", "sprt", "generate", "csa"}
 logger = logging.getLogger(__name__)
-
-
-class _DashboardRunStateConfig(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    sprt: object | None = None
-    experiment_name: str | None = None
-
-
-class _DashboardRunState(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    config: _DashboardRunStateConfig | None = None
 
 
 class _TournamentConfigSectionPort(Protocol):

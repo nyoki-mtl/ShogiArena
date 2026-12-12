@@ -57,16 +57,6 @@ def _coerce_spsa_integral_int(value: JsonValue | None) -> int | None:
     return coerce_int(value)
 
 
-def _get_spsa_optional_int(node: Mapping[str, JsonValue], name: str) -> int | None:
-    raw = node.get(name)
-    if raw is None:
-        return None
-    parsed = _coerce_spsa_integral_int(raw)
-    if parsed is None:
-        raise TypeError(f"spsa.{name} must be an integer when provided")
-    return parsed
-
-
 def _get_spsa_float(node: Mapping[str, JsonValue], name: str, default: float) -> float:
     raw = node.get(name)
     if raw is None:

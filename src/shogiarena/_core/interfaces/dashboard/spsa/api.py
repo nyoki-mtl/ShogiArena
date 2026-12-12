@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Mapping
 from pathlib import Path
 
 from aiohttp import web
@@ -42,7 +41,7 @@ from shogiarena._core.contexts.spsa.ports.dashboard_factory import DashboardSpsa
 from shogiarena._core.interfaces.dashboard.api_query_models import PaginatedSearchQuery
 from shogiarena._core.interfaces.dashboard.http_response_builder import json_error_response
 from shogiarena._core.shared.kernel.json_coercion import to_json_object
-from shogiarena._core.shared.kernel.json_types import JsonObject, JsonValue
+from shogiarena._core.shared.kernel.json_types import JsonObject
 from shogiarena._core.shared.kernel.scalar_coercion.api import coerce_int, coerce_optional_text
 from shogiarena._core.shared.kernel.serialization import json_serialize
 
@@ -202,17 +201,6 @@ class SpsaAPI:
 
     def _build_summary_payload(self) -> JsonObject:
         return self._snapshot_service.build_summary_payload()
-
-    def _attach_ltc_summary_fields(
-        self,
-        snapshot: Mapping[str, JsonValue],
-        *,
-        ltc_summary: Mapping[str, JsonValue] | None = None,
-    ) -> JsonObject:
-        return self._snapshot_service.attach_ltc_summary_fields(
-            snapshot,
-            ltc_summary=ltc_summary,
-        )
 
     # ------------------------------------------------------------------
     # GET /api/spsa/params

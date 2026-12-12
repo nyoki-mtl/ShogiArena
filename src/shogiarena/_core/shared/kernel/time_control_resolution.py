@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from shogiarena._core.shared.kernel.time_control import DEFAULT_MAX_WAIT_MS, TimeControlLimits
+from shogiarena._core.shared.kernel.time_control import TimeControlLimits
 
 
 def build_time_control_limits(
@@ -13,43 +13,11 @@ def build_time_control_limits(
     if base_time_control is None and override_time_control is None:
         return None
 
-    def _pick_int(name: str) -> int | None:
-        if override_time_control is not None:
-            override_value = getattr(override_time_control, name, None)
-            if override_value is not None:
-                return int(override_value)
-        if base_time_control is not None:
-            base_value = getattr(base_time_control, name, None)
-            if base_value is not None:
-                return int(base_value)
-        return None
-
-    expiry_margin_ms = (
-        override_time_control.expiry_margin_ms
-        if override_time_control is not None
-        else base_time_control.expiry_margin_ms
-        if base_time_control is not None
-        else 500
-    )
-    picked_max_wait = _pick_int("max_wait_ms")
-    limits = TimeControlLimits(
-        time_ms=_pick_int("time_ms"),
-        increment_ms=_pick_int("increment_ms"),
-        byoyomi_ms=_pick_int("byoyomi_ms"),
-        fixed_time_ms=_pick_int("fixed_time_ms"),
-        depth_limit=_pick_int("depth_limit"),
-        node_limit=_pick_int("node_limit"),
-        expiry_margin_ms=expiry_margin_ms,
-        should_allow_timeout=(
-            override_time_control.should_allow_timeout
-            if override_time_control is not None
-            else base_time_control.should_allow_timeout
-            if base_time_control is not None
-            else False
-        ),
-        max_wait_ms=picked_max_wait if picked_max_wait is not None else DEFAULT_MAX_WAIT_MS,
-    )
-
+    values = base_time_control.model_dump() if base_time_control is not None else {}
+    if override_time_control is not None:
+        # Defaults on a partial engine override must not replace the tournament's timeout policy.
+        values.update(override_time_control.model_dump(exclude_unset=True, exclude_none=True))
+    limits = TimeControlLimits.model_validate(values)
     increment_ms = int(limits.increment_ms or 0)
     byoyomi_ms = int(limits.byoyomi_ms or 0)
     if increment_ms > 99_900:

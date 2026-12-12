@@ -147,10 +147,6 @@ def make_default_book_opener(*, allow_full_validation: bool = False) -> BookOpen
     return opener
 
 
-def _default_book_opener(path: str) -> BookLookup | None:
-    return make_default_book_opener()(path)
-
-
 def _out_of_book_ply(
     book: JsonObject | None,
     moves_usi: Sequence[str],

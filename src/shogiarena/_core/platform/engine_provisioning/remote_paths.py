@@ -117,11 +117,6 @@ class RemotePathResolver:
             raise RuntimeError(f"Failed to resolve remote path: {expression}: {stderr or stdout}")
         return RemotePosixPath(_expand_shell_path(raw_expression, _parse_env(stdout)))
 
-    async def file_exists(self, remote_path: RemotePosixPath) -> bool:
-        command = f"test -f {remote_path.shell_quote()}"
-        rc, _, _ = await self._transport.run(command)
-        return rc == 0
-
 
 _ENV_VAR_PATTERN = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 

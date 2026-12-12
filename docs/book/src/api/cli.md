@@ -195,12 +195,13 @@ shogiarena csa export --csa-log-dir /path/to/csa/logs --out ./csa-records
 shogiarena results summary /path/to/run
 shogiarena results summary /path/to/run --format json
 shogiarena results summary /path/to/game.db --engine EngineA
+shogiarena results summary /path/to/run --speed-base EngineA --format json
 shogiarena results verify-provenance /path/to/run
 ```
 
-`summary --format json`の出力には、探索にかかった時間も含まれます。
-`engine_wall_time_ms`は`think()`の呼び出しから`bestmove`の受信までの実時間、`wall_time_ms`は持ち時間から差し引いた時間です。
-実時間あたりのNPSは、既定では`engine_wall_time_ms`を使って計算します。
+`--speed-base ENGINE` を指定すると、指定したエンジンを基準に、対局中の実測 NPS と速度差率を集計します。
+集計には保存されたノード数と `engine_wall_time_ms` を使います。
+対象となる着手と各出力形式での欠測の扱いはトーナメントのガイドを参照してください。 [対局中の探索速度を比較する](../user-guide/tournaments.md#対局中の探索速度を比較する)
 
 ## `replay-position`
 

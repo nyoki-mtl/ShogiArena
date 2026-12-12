@@ -12,6 +12,7 @@ from shogiarena._core.contexts.game_session.adapters.orchestration.config_engine
 from shogiarena._core.contexts.game_session.adapters.orchestration.engine_config_artifacts import (
     resolve_engine_config_entry,
 )
+from shogiarena._core.shared.kernel.time_control_resolution import build_time_control_limits
 from shogiarena.engine import UsiEngineConfig
 from shogiarena.tournament import load_tournament_config
 
@@ -73,6 +74,32 @@ def test_public_load_tournament_config_rejects_nested_unknown_keys(
 
     with pytest.raises(ValidationError, match="unexpected_typo"):
         load_tournament_config(payload, base_dir=tmp_path)
+
+
+def test_engine_time_control_inherits_only_omitted_timeout_settings(tmp_path: Path) -> None:
+    payload = _valid_tournament_payload()
+    payload["rules"] = {
+        "time_control": {"time_ms": 30000, "expiry_margin_ms": 12, "max_wait_ms": 35000, "should_allow_timeout": True}
+    }
+    engines = payload["engines"]
+    assert isinstance(engines, list)
+    engines[0]["time_control"] = {"time_ms": 20000}
+    engines[1]["time_control"] = {"expiry_margin_ms": 0, "max_wait_ms": 600000, "should_allow_timeout": False}
+
+    config = load_tournament_config(payload, base_dir=tmp_path)
+    base = config.rules.time_control
+    assert base is not None
+    inherited = build_time_control_limits(base, config.engines[0].time_control)
+    explicit = build_time_control_limits(base, config.engines[1].time_control)
+    assert inherited == base.model_copy(update={"time_ms": 20000})
+    assert config.model_dump(mode="json")["engines"][0]["time_control"] == inherited.model_dump()
+    assert explicit == base.model_copy(
+        update={"expiry_margin_ms": 0, "max_wait_ms": 600000, "should_allow_timeout": False}
+    )
+
+    engines[0]["time_control"] = {"time_ms": 20000, "should_allow_timeout": False}
+    strict_config = load_tournament_config(payload, base_dir=tmp_path)
+    assert strict_config.get_schedule_hash() != config.get_schedule_hash()
 
 
 def test_public_load_tournament_config_preserves_system_unknown_keys_as_extras(tmp_path: Path) -> None:

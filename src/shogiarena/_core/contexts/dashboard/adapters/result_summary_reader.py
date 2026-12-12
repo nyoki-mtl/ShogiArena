@@ -9,7 +9,9 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
-from sqlalchemy import select
+from rsshogi.core import Board, Move
+from rsshogi.types import Color
+from sqlalchemy import literal, select
 
 from shogiarena._core.contexts.game_session.domain.result_summary_models import ResultSummaryGameRow
 from shogiarena._core.contexts.game_session.domain.run_health import (
@@ -17,7 +19,7 @@ from shogiarena._core.contexts.game_session.domain.run_health import (
     RunHealthStatus,
     RunTerminationReason,
 )
-from shogiarena._core.platform.db.store.entities import Game, Player
+from shogiarena._core.platform.db.store.entities import Game, GameMove, Player
 from shogiarena._core.platform.db.store.repository_factory import (
     SQLiteShogiDBFactory,
     build_sqlite_read_only_uri,
@@ -35,7 +37,7 @@ class SQLiteResultSummaryReader:
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
 
-    def read_games(self) -> tuple[ResultSummaryGameRow, ...]:
+    def read_games(self, *, include_speed: bool = False) -> tuple[ResultSummaryGameRow, ...]:
         with TemporaryDirectory(prefix="shogiarena-results-") as temp_dir:
             snapshot_path = Path(temp_dir) / self._db_path.name
             if self._can_copy_file_family():
@@ -52,6 +54,8 @@ class SQLiteResultSummaryReader:
                 white_player = Player.__table__.alias("white_player")
                 query = (
                     select(
+                        Game.id,
+                        Game.initial_position_sfen if include_speed else literal(None),
                         Game.game_name,
                         black_player.c.player_name,
                         white_player.c.player_name,
@@ -61,19 +65,46 @@ class SQLiteResultSummaryReader:
                     .join(white_player, Game.white_player_id == white_player.c.id)
                     .order_by(Game.id.asc())
                 )
-                rows: list[ResultSummaryGameRow] = []
-                for game_name, black_name, white_name, raw_result in repository.session.execute(query).all():
+                rows: dict[int, ResultSummaryGameRow] = {}
+                black_parity: dict[int, int] = {}
+                board = Board()
+                for game_id, sfen, game_name, black_name, white_name, raw_result in repository.session.execute(query):
+                    if include_speed:
+                        # record_store stores board.game_ply - 1, including the initial SFEN offset.
+                        if sfen == "startpos":
+                            black_parity[game_id] = 0
+                        else:
+                            board.set_sfen(sfen)
+                            black_parity[game_id] = (int(board.game_ply) - 1 + int(board.turn == Color.WHITE)) % 2
                     raw_result_text = str(raw_result)
-                    rows.append(
-                        ResultSummaryGameRow(
-                            game_name=str(game_name),
-                            black_player=str(black_name),
-                            white_player=str(white_name),
-                            result=parse_game_result_name(raw_result_text),
-                            raw_result=raw_result_text,
-                        )
+                    rows[game_id] = ResultSummaryGameRow(
+                        game_name=str(game_name),
+                        black_player=str(black_name),
+                        white_player=str(white_name),
+                        result=parse_game_result_name(raw_result_text),
+                        raw_result=raw_result_text,
                     )
-                return tuple(rows)
+                if not include_speed:
+                    return tuple(rows.values())
+                moves = (
+                    select(
+                        GameMove.game_id,
+                        GameMove.ply,
+                        GameMove.nodes,
+                        GameMove.engine_wall_time_ms,
+                        GameMove.move_source,
+                        GameMove.book_hit,
+                    )
+                    .where(GameMove.next_move != int(Move.MOVE_END))
+                    .execution_options(yield_per=4096)
+                )
+                for game_id, ply, nodes, elapsed, source, book_hit in repository.session.execute(moves):
+                    row = rows.get(game_id)
+                    if row is None:
+                        continue
+                    speed = row.black_speed if ply % 2 == black_parity[game_id] else row.white_speed
+                    speed.record(nodes, elapsed, book=source == "book" or bool(book_hit))
+                return tuple(rows.values())
             finally:
                 repository.close_db()
 

@@ -120,6 +120,7 @@ def test_production_cli_runs_native_book_preflight_and_usi_line_history(tmp_path
                     {
                         "name": "EngineB",
                         "engine_path": eng_b_yaml.as_posix(),
+                        "time_control": {"time_ms": 6000},
                         "options": {
                             "BookFile": book_path.as_posix(),
                             "BookEnableFlip": True,
@@ -151,7 +152,12 @@ def test_production_cli_runs_native_book_preflight_and_usi_line_history(tmp_path
                         "flip_policy": "none",
                     },
                     "repetition_occurrences_to_draw": 4,
-                    "time_control": {"time_ms": 5000, "increment_ms": 100, "expiry_margin_ms": 500},
+                    "time_control": {
+                        "time_ms": 5000,
+                        "increment_ms": 100,
+                        "expiry_margin_ms": 750,
+                        "max_wait_ms": 15000,
+                    },
                 },
                 "dashboard": {"enabled": False},
                 "system": {"path_preflight": "error", "resource_capacity_preflight": "off"},
@@ -188,8 +194,8 @@ def test_production_cli_runs_native_book_preflight_and_usi_line_history(tmp_path
         ).fetchone()
 
     attrs = json.loads(attrs_raw)
-    assert attrs["black_time_control_spec"].startswith("t5000+i100;")
-    assert attrs["white_time_control_spec"].startswith("t5000+i100;")
+    assert attrs["black_time_control_spec"] == "t6000+i100;m750;wt15000"
+    assert attrs["white_time_control_spec"] == "t5000+i100;m750;wt15000"
     with ArenaDBAdapter(SQLiteShogiDBFactory(run_dir / "game.db")) as adapter:
         record = adapter.load_record(game_id=1)
     assert record is not None

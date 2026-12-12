@@ -147,19 +147,6 @@ class RemoteDeploymentManager:
             )
         return True
 
-    async def set_pin(self, deployment: PreparedRemoteDeployment, *, is_pinned: bool) -> None:
-        """Deployment GC pinを更新する。"""
-
-        metadata = deployment.root.parent.parent / "metadata" / "deployments" / deployment.deployment_id
-        lock = deployment.root.parent.parent / "locks" / "deployments" / f"{deployment.deployment_id}.lock"
-        pin = metadata / "pin"
-        script = (
-            f"mkdir -p {metadata.shell_quote()}; : > {pin.shell_quote()}"
-            if is_pinned
-            else f"rm -f -- {pin.shell_quote()}"
-        )
-        await self._run_checked(_locked_command(lock, script), action="update deployment pin")
-
     async def acquire_lease(self, deployment: PreparedRemoteDeployment, lease_id: str) -> None:
         """Active job leaseを作成する。"""
 

@@ -9,7 +9,7 @@ from shogiarena._core.shared.kernel.game_results import GameResult
 
 
 class _Reader:
-    def read_games(self) -> tuple[ResultSummaryGameRow, ...]:
+    def read_games(self, *, include_speed: bool = False) -> tuple[ResultSummaryGameRow, ...]:
         return (
             ResultSummaryGameRow(
                 game_name="g1",

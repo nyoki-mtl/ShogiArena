@@ -53,10 +53,6 @@ class EngineFactoryPort(Protocol):
         artifact_resolver: ArtifactResolutionPort | None = None,
     ) -> Any: ...
 
-    async def _rewrite_options_for_remote(self, instance: Any, options: JsonObject) -> None: ...
-
-    async def _compute_exec_paths(self, instance: Any, local_resolved: str) -> tuple[str, str]: ...
-
 
 @dataclass(frozen=True, slots=True)
 class EngineFactoryService:
@@ -146,10 +142,6 @@ class EngineFactoryService:
             option_validation=option_validation,
             artifact_resolver=self._select_artifact_resolver(artifact_resolver),
         )
-
-    async def rewrite_options_for_remote(self, instance: Any, options: JsonObject) -> None:
-        """リモートインスタンス用にオプションパスを書き換える。"""
-        await self.factory._rewrite_options_for_remote(instance, options)
 
 
 __all__ = [

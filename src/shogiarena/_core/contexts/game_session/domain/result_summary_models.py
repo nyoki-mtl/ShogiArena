@@ -2,10 +2,58 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from shogiarena._core.shared.kernel.game_results import GameResult
 from shogiarena._core.shared.kernel.json_types import JsonObject
+
+
+@dataclass(slots=True)
+class SearchSpeed:
+    """同じ着手集合でノード数と探索実時間を積算する。"""
+
+    eligible_moves: int = 0
+    nodes: int = 0
+    engine_wall_time_ms: int = 0
+    book_moves: int = 0
+    missing_both: int = 0
+    missing_nodes: int = 0
+    missing_time: int = 0
+    nonpositive_time: int = 0
+    negative_nodes: int = 0
+
+    def record(self, nodes: int | None, elapsed_ms: int | None, *, book: bool) -> None:
+        if book:
+            self.book_moves += 1
+        elif nodes is None and elapsed_ms is None:
+            self.missing_both += 1
+        elif nodes is None:
+            self.missing_nodes += 1
+        elif elapsed_ms is None:
+            self.missing_time += 1
+        elif elapsed_ms <= 0:
+            self.nonpositive_time += 1
+        elif nodes < 0:
+            self.negative_nodes += 1
+        else:
+            self.nodes += nodes
+            self.engine_wall_time_ms += elapsed_ms
+            self.eligible_moves += 1
+
+    def add(self, other: SearchSpeed) -> None:
+        self.eligible_moves += other.eligible_moves
+        self.nodes += other.nodes
+        self.engine_wall_time_ms += other.engine_wall_time_ms
+        self.book_moves += other.book_moves
+        self.missing_both += other.missing_both
+        self.missing_nodes += other.missing_nodes
+        self.missing_time += other.missing_time
+        self.nonpositive_time += other.nonpositive_time
+        self.negative_nodes += other.negative_nodes
+
+    @property
+    def nps(self) -> float | None:
+        return 1000 * self.nodes / self.engine_wall_time_ms if self.engine_wall_time_ms else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +65,8 @@ class ResultSummaryGameRow:
     white_player: str
     result: GameResult
     raw_result: str
+    black_speed: SearchSpeed = field(default_factory=SearchSpeed)
+    white_speed: SearchSpeed = field(default_factory=SearchSpeed)
 
 
 @dataclass(slots=True)
@@ -71,10 +121,19 @@ class EngineResultSummary:
     total: ResultSummaryWdl = field(default_factory=ResultSummaryWdl)
     black: ResultSummaryWdl = field(default_factory=ResultSummaryWdl)
     white: ResultSummaryWdl = field(default_factory=ResultSummaryWdl)
+    speed: SearchSpeed = field(default_factory=SearchSpeed)
     score_confidence_interval: tuple[float, float] | None = None
 
-    def to_payload(self) -> JsonObject:
+    def to_payload(self, base: EngineResultSummary | None = None) -> JsonObject:
         payload = self.total.to_payload()
+        if base is not None:
+            nps, base_nps = self.speed.nps, base.speed.nps
+            payload["speed"] = {
+                **asdict(self.speed),
+                "nps": nps,
+                "base_engine": base.engine,
+                "difference_pct": 100 * (nps / base_nps - 1) if nps and base_nps else None,
+            }
         payload["engine"] = self.engine
         payload["score_confidence_interval"] = (
             {
@@ -106,6 +165,7 @@ class OfflineResultSummary:
     engines: tuple[EngineResultSummary, ...]
     draw_rate: float | None
     raw_result_counts: dict[str, int]
+    speed_base: EngineResultSummary | None = None
     failures: tuple[JsonObject, ...] = ()
     failures_by_phase: JsonObject | None = None
     manifest_status: str | None = None
@@ -128,7 +188,7 @@ class OfflineResultSummary:
                 "clock_charged_wall_time_field": "wall_time_ms",
                 "wall_nps_default_time_field": "engine_wall_time_ms",
             },
-            "engines": [engine.to_payload() for engine in self.engines],
+            "engines": [engine.to_payload(self.speed_base) for engine in self.engines],
             "raw_result_counts": dict(sorted(self.raw_result_counts.items())),
             "failures": [dict(failure) for failure in self.failures],
             "failures_by_phase": dict(self.failures_by_phase or {}),
@@ -142,4 +202,5 @@ __all__ = [
     "OfflineResultSummary",
     "ResultSummaryGameRow",
     "ResultSummaryWdl",
+    "SearchSpeed",
 ]

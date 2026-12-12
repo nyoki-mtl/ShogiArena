@@ -8,11 +8,8 @@ from pathlib import Path
 from typing import Protocol, TypedDict, runtime_checkable
 
 from shogiarena._core.contexts.instances.application.instance_pool import InstancePool
-from shogiarena._core.contexts.instances.application.provisioner import Provisioner, ProvisionError
-from shogiarena._core.interfaces.cli.config_file_loaders import parse_engine_config_file
 from shogiarena._core.interfaces.cli.config_loader import load_instance_pool_from_sources
 from shogiarena._core.interfaces.cli.main import CliArgumentError, CliError
-from shogiarena._core.shared.kernel.exceptions import ContractParseError
 from shogiarena._core.shared.kernel.paths import resolve_path_like
 from shogiarena._core.shared.kernel.run_paths import (
     default_run_dir,
@@ -40,8 +37,6 @@ class ResumeCandidate(TypedDict, total=False):
 class _EngineSpecPort(Protocol):
     build_options: Mapping[str, object]
     instance_id: str | None
-    engine_path: Path | None
-    name: str | None
 
 
 @runtime_checkable
@@ -227,41 +222,3 @@ class BaseRunCommand:
     def clear_hash_cache(config: object) -> None:
         if isinstance(config, _HashCacheOwnerPort):
             config.clear_run_artifact_hash_cache()
-
-    async def provision_engines(self, engine_specs: Sequence[_EngineSpecPort], instance_pool: InstancePool) -> None:
-        async def _provision(engine_spec: _EngineSpecPort) -> None:
-            inst_id_obj = engine_spec.instance_id
-            if not isinstance(inst_id_obj, str) or not inst_id_obj.strip():
-                return
-            inst_id = inst_id_obj.strip()
-            instance = instance_pool.get_instance(inst_id)
-            if instance is None or not instance.is_ssh:
-                return
-
-            # Determine local engine path from engine config YAML.
-            local_path: Path | None = None
-            cfg_path = engine_spec.engine_path
-            if cfg_path is not None and cfg_path.exists():
-                try:
-                    engine_payload = parse_engine_config_file(cfg_path)
-                except (ContractParseError, OSError, TypeError, ValueError) as exc:
-                    engine_name = engine_spec.name or "engine"
-                    raise CliError(f"invalid engine config for {engine_name}: {cfg_path}: {exc}") from exc
-                ep = engine_payload.get("engine_path")
-                if isinstance(ep, str) and ep.strip():
-                    local_path = Path(resolve_path_like(ep)).parent
-
-            if local_path is None or not local_path.exists():
-                # fallback or skip
-                return
-
-            remote_dir = Path(instance.config.engine_dir) / local_path.name
-            self.logger.info("[provision] %s -> %s:%s", local_path, instance.name, remote_dir)
-            try:
-                await Provisioner.copy_directory_scp(instance, local_path, str(remote_dir))
-            except (ProvisionError, OSError) as exc:
-                engine_name = engine_spec.name or "engine"
-                raise CliError(f"provision failed for {engine_name}: {exc}") from exc
-
-        for spec in engine_specs:
-            await _provision(spec)

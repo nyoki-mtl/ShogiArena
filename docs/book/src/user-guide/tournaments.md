@@ -112,6 +112,14 @@ ponderが有効な場合は、片側につき`Threads`と同じ数のスロッ�
 たとえば `Threads: 4` のエンジン同士は 1 局で 4 slot を使うため、`num_parallel: 3` には同じ instance 上で 12 slot が必要です。
 instance が `slots: 8` の場合は既定でエラーになります。
 
+同じインスタンスで双方の Ponder を明示的に無効にしても、スレッド数が異なると、探索中のスレッド数が予約枠を上回ることがあります。
+たとえば 8 スレッド対 2 スレッドを 3 局並列にすると、予約は合計 15 枠ですが、3 局とも 8 スレッド側の手番になると最大 24 スレッドが動きます。
+16 枠のインスタンスでは、`error` と `warn` のどちらでも開始前に警告し、予約枠と並列数は変更しません。
+残りが 1 局の場合も警告の対象です。
+同じインスタンスで Ponder が有効な対局が同時に進む場合は、その対局の探索スレッドも合算します。
+Ponder が未指定の場合はエンジンの既定値が分からないため、その対局をこの警告の集計から外します。
+この例で最大負荷を 16 枠に収めるには `num_parallel: 2` にします。
+
 容量に合わせて実行時に並列数を制限したい場合は、`system.resource_capacity_preflight` を `warn` または `off` に変更します。
 
 ```yaml
@@ -130,6 +138,10 @@ system:
 - `time_ms` + `byoyomi_ms`: 秒読み
 - `node_limit`: ノード数制限
 - `depth_limit`: 深さ制限
+
+エンジンごとの `time_control` で一部だけを指定すると、残りの項目は `rules.time_control` から引き継ぎます。
+`expiry_margin_ms`、`should_allow_timeout`、`max_wait_ms` も同じ規則で扱います。
+1.3.8 以前にこれらの項目が既定値に戻っていた実行は、実効条件が変わるため同じ保存先では再開できません。新しい保存先で実行してください。
 
 両エンジンに新対局と開始局面を通知し、双方の `readyok` を受けてから初手を計時します。
 新規対局では、加算や秒読みを含む時計設定をミリ秒精度で記録します。
@@ -330,10 +342,25 @@ SPRTがエンジン異常で停止した場合も、異常局は `game.db` に�
 | フィールド | 意味 |
 | --- | --- |
 | `wall_time_ms` | 持ち時間から差し引かれた時間 |
-| `engine_wall_time_ms` | `think()` 呼び出しから `bestmove` 回収までの実測時間 |
+| `engine_wall_time_ms` | `think()` 呼び出し（Ponder 命中時は `ponderhit`）から `bestmove` 回収までの実測時間 |
 
-`engine_wall_time_ms` は、`game.db` の `game_move.engine_wall_time_ms` や、`results summary --format json` の時間情報から確認できます。
-エンジンの処理速度や wall NPS を比較するときは、`engine_wall_time_ms` を使います。
+### 対局中の探索速度を比較する
+
+```bash
+shogiarena results summary /path/to/run --speed-base EngineA
+shogiarena results summary /path/to/run --speed-base EngineA --format json
+```
+
+各エンジンの `speed` には、先後を通じた有効手数、総ノード数、実測時間の合計、実測 NPS、基準からの速度差率が出ます。
+実測 NPS は同じ有効手の `1000 × Σnodes / Σengine_wall_time_ms` で、速度差率は `100 × (実測 NPS / 基準の実測 NPS − 1)` です。
+`--speed-base` を指定したときだけ全対局の着手を読み込み、`--engine` で表示を絞る前に基準エンジンと比較します。
+ノード数や実測時間が未記録の手は欠測として扱い、持ち時間から差し引いた時間で補いません。
+有効手のないエンジンの NPS や、どちらかの NPS が 0 または不明の場合の差率は `n/a`（JSON では `null`、CSV では空欄）です。
+
+終局行を除き、定跡手（`move_source=book` または `book_hit=1`）、両値の欠測、ノード数の欠測、実測時間の欠測、実測時間が 0 ms 以下、ノード数が負の順に、最初に該当した理由で除外します。
+大会設定や短時間（STC）と長時間（LTC）の違いを調べるときは、各 run で同じ基準を指定し、有効手数と除外件数も確認してください。
+Ponder 命中時にエンジンが事前探索分を含むノード数を返すと、実測時間には事前探索の時間が含まれないため、NPS は高めに出ます。
+局面や手数の偏りでも速度は変わるため、速度差だけで棋力の優劣は判断できません。
 
 使用したエンジンやファイルの検証:
 

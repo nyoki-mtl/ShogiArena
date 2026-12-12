@@ -10,7 +10,6 @@ export const LTC_HYDRATION_METRIC = 'spsa:hydration:ltc';
 export const SUMMARY_HYDRATION_METRIC = 'spsa:hydration:summary';
 export const PARAMS_HYDRATION_METRIC = 'spsa:hydration:params';
 export const DETAIL_FETCH_HYDRATION_METRIC = 'spsa:hydration:update-detail';
-export const SSE_DISCONNECT_MESSAGE = 'SPSAライブストリームが切断されました。Retryまたは再接続を実行してください。';
 export const CORRELATION_CACHE_TTL_MS = 30_000;
 export const CONVERGENCE_CACHE_TTL_MS = 30_000;
 export const LTC_SUMMARY_CACHE_TTL_MS = 30_000;

@@ -198,6 +198,7 @@ class TournamentRunConfig(BaseModel):
             self.instances = None
 
         self.output_dir = Path(self.output_dir)
+        self.engines = [engine.with_inherited_timeouts(self.rules.time_control) for engine in self.engines]
         return self
 
     def _preflight_path_options(self) -> None:

@@ -10,14 +10,15 @@ from shogiarena._core.shared.kernel.json_types import JsonValue
 from shogiarena._core.shared.kernel.scalar_coercion.api import coerce_int, coerce_optional_text
 from shogiarena._core.shared.kernel.serialization import json_serialize
 
-__all__ = ["OptionsPort", "estimate_required_slots"]
+__all__ = ["OptionsPort", "estimate_required_slots", "resolve_search_resources"]
 
 _TRUE_VALUES = {"true", "1", "yes", "on"}
 _FALSE_VALUES = {"false", "0", "no", "off"}
 
 
 class OptionsPort(Protocol):
-    options: Mapping[str, JsonValue] | None
+    @property
+    def options(self) -> Mapping[str, object] | None: ...
 
 
 def _extract_int_option(options: Mapping[str, JsonValue], keys: tuple[str, ...]) -> int | None:
@@ -63,6 +64,16 @@ def estimate_required_slots(engine_spec: OptionsPort, extra_options: Mapping[str
     count.
     """
 
+    threads, is_ponder_enabled = resolve_search_resources(engine_spec, extra_options)
+    if is_ponder_enabled:
+        return threads
+    return max(1, math.ceil(threads * 0.5))
+
+
+def resolve_search_resources(
+    engine_spec: OptionsPort, extra_options: Mapping[str, JsonValue] | None = None
+) -> tuple[int, bool | None]:
+    """Keep unknown Ponder distinct from explicitly disabled for preflight warnings."""
     option_sources: list[Mapping[str, JsonValue]] = []
     if extra_options is not None:
         option_sources.append(extra_options)
@@ -90,9 +101,4 @@ def estimate_required_slots(engine_spec: OptionsPort, extra_options: Mapping[str
             is_ponder_enabled = extracted_bool
             break
 
-    if is_ponder_enabled:
-        required = threads
-    else:
-        required = max(1, math.ceil(threads * 0.5))
-
-    return required
+    return threads, is_ponder_enabled

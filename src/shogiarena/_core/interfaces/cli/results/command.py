@@ -24,6 +24,17 @@ from shogiarena._core.shared.kernel.run_manifest_reader import is_resumable_mani
 from shogiarena._core.shared.kernel.scalar_coercion.api import coerce_int, coerce_str
 from shogiarena._core.shared.kernel.serialization import json_serialize
 
+_EXCLUSIONS = ("book_moves", "missing_both", "missing_nodes", "missing_time", "nonpositive_time", "negative_nodes")
+_SPEED_COLUMNS = (
+    "eligible_moves",
+    "nodes",
+    "engine_wall_time_ms",
+    "nps",
+    "base_engine",
+    "difference_pct",
+    *_EXCLUSIONS,
+)
+
 
 class _CsvWriter(Protocol):
     def writerow(self, row: Sequence[object]) -> object: ...
@@ -64,6 +75,7 @@ def _register_summary(results_sub: argparse._SubParsersAction[argparse.ArgumentP
         dest="engines",
         help="Restrict displayed engine summaries by exact engine name (repeatable)",
     )
+    parser.add_argument("--speed-base", help="Include search speed and compare NPS against this engine")
     parser.set_defaults(handler=_summary_command)
 
 
@@ -97,6 +109,7 @@ def _summary_command(args: argparse.Namespace) -> None:
                 manifest_status=metadata.manifest_status,
                 is_resumable=metadata.is_resumable,
                 confidence=confidence,
+                speed_base=args.speed_base,
             ),
         )
     except ValueError as exc:
@@ -112,7 +125,7 @@ def _summary_command(args: argparse.Namespace) -> None:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return
     if output_format == "csv":
-        _write_csv(summary)
+        _write_csv(summary, include_speed=args.speed_base is not None)
         return
     print(_format_text(summary))
 
@@ -407,7 +420,7 @@ def _format_engine_text(engine: JsonObject, *, confidence: float) -> list[str]:
     side_split = _object_or_none(engine.get("side_split")) or {}
     black = _object_or_none(side_split.get("black")) or {}
     white = _object_or_none(side_split.get("white")) or {}
-    return [
+    lines = [
         (
             f"  {engine_name}: {wins}/{draws}/{losses} "
             f"score={_format_rate(score_rate)} "
@@ -424,6 +437,20 @@ def _format_engine_text(engine: JsonObject, *, confidence: float) -> list[str]:
             f"{coerce_int(white.get('losses')) or 0} "
             f"score={_format_rate(_coerce_float_or_none(white.get('score_rate')))}"
         ),
+    ]
+    if "speed" not in engine:
+        return lines
+    speed = _object_or_none(engine.get("speed")) or {}
+    nps = _coerce_float_or_none(speed.get("nps"))
+    diff = _coerce_float_or_none(speed.get("difference_pct"))
+    nps_text = f"{nps:.2f}" if nps is not None else "n/a"
+    diff_text = f"{diff:+.2f}%" if diff is not None else "n/a"
+    return lines + [
+        (
+            f"    speed: {speed.get('eligible_moves')} moves, {speed.get('nodes')} nodes, "
+            f"{speed.get('engine_wall_time_ms')} ms, {nps_text} NPS ({diff_text} vs {speed.get('base_engine')})"
+        ),
+        "    excluded: " + " ".join(f"{key}={speed.get(key)}" for key in _EXCLUSIONS),
     ]
 
 
@@ -444,7 +471,8 @@ def _csv_float(value: object) -> float | str:
     return parsed if parsed is not None else ""
 
 
-def _write_csv(summary: JsonObject) -> None:
+def _write_csv(summary: JsonObject, *, include_speed: bool) -> None:
+    speed_columns = _SPEED_COLUMNS if include_speed else ()
     writer = csv.writer(sys.stdout)
     writer.writerow(
         [
@@ -462,6 +490,7 @@ def _write_csv(summary: JsonObject) -> None:
             "ci_low",
             "ci_high",
             "count",
+            *speed_columns,
         ]
     )
     raw_engines = summary.get("engines")
@@ -475,13 +504,18 @@ def _write_csv(summary: JsonObject) -> None:
             _write_engine_csv_row(writer, engine_payload, side="white")
     raw_result_counts = _object_or_none(summary.get("raw_result_counts")) or {}
     for raw_result, count in sorted(raw_result_counts.items()):
-        writer.writerow(["raw_result", "", "", raw_result, "", "", "", "", "", "", "", "", "", count])
+        writer.writerow(
+            ["raw_result", "", "", raw_result, "", "", "", "", "", "", "", "", "", count, *([""] * len(speed_columns))]
+        )
     failures_by_phase = _object_or_none(summary.get("failures_by_phase")) or {}
     for phase, count in sorted(failures_by_phase.items()):
-        writer.writerow(["failure_phase", "", "", phase, "", "", "", "", "", "", "", "", "", count])
+        writer.writerow(
+            ["failure_phase", "", "", phase, "", "", "", "", "", "", "", "", "", count, *([""] * len(speed_columns))]
+        )
 
 
 def _write_engine_csv_row(writer: _CsvWriter, engine: JsonObject, *, side: str) -> None:
+    speed = _object_or_none(engine.get("speed")) if side == "all" else None
     wdl = engine
     ci_low: object = ""
     ci_high: object = ""
@@ -511,6 +545,7 @@ def _write_engine_csv_row(writer: _CsvWriter, engine: JsonObject, *, side: str) 
             ci_low,
             ci_high,
             "",
+            *((speed or {}).get(key) for key in _SPEED_COLUMNS if "speed" in engine),
         ]
     )
 

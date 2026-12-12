@@ -8,6 +8,22 @@ except for the documented 1.2.0 breaking-change exception and the SPSA run-resum
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-12
+
+### Added
+
+- `shogiarena results summary --speed-base ENGINE` で、保存済みの着手から各エンジンの実測 NPS、基準との差率、有効手数と除外理由を集計できるようにした。指定なしの出力形式は従来どおり。
+- 同じインスタンスで探索スレッド数が予約枠を上回り得る場合、対局前に警告する。残り 1 局と Ponder が有効な対局が混在する場合も対象とする。警告による並列数や予約枠の変更はない。
+
+### Fixed
+
+- トーナメントと SPSA でエンジンごとの時計設定を部分的に上書きした場合に、共通の `expiry_margin_ms`、`should_allow_timeout`、`max_wait_ms` を継承するようにした。明示した値は優先する。
+- 上記の修正で実効条件が変わる旧版の実行は、新旧の対局を混在させないため再開できない。保存済みの結果は引き続き閲覧できる。修正後の条件で対局するには新しい保存先を指定する。
+
+### Removed
+
+- 公開 API や現行の実行経路から参照されていなかった内部ヘルパー、旧 CLI 準備処理、SPSA ダッシュボードの旧差分更新処理を削除した。
+
 ## [1.3.8] - 2026-11-18
 
 ### Fixed
@@ -787,7 +803,8 @@ dashboard 無効の長時間 run で event loop が秒単位で停止し、進�
 - **Config**: Pydantic ベースの型安全な設定システム、artifact ビルド・リモート実行対応
 - **Documentation**: mdBook ベースの包括的ドキュメント整備
 
-[Unreleased]: https://github.com/nyoki-mtl/ShogiArena/compare/v1.3.8...HEAD
+[Unreleased]: https://github.com/nyoki-mtl/ShogiArena/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/nyoki-mtl/ShogiArena/compare/v1.3.8...v1.4.0
 [1.3.8]: https://github.com/nyoki-mtl/ShogiArena/compare/v1.3.7...v1.3.8
 [1.3.7]: https://github.com/nyoki-mtl/ShogiArena/compare/v1.3.6...v1.3.7
 [1.3.6]: https://github.com/nyoki-mtl/ShogiArena/compare/v1.3.5...v1.3.6

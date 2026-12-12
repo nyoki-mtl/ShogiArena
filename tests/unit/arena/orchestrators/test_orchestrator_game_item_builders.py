@@ -17,8 +17,8 @@ def _engine_config(name: str, path: Path | None, *, time_control: TimeControlLim
 
 
 def test_build_tournament_game_items_builds_specs_and_limits(tmp_path: Path) -> None:
-    base_tc = TimeControlLimits(time_ms=60_000)
-    black_cfg = _engine_config("black", tmp_path / "black.yaml")
+    base_tc = TimeControlLimits(time_ms=60_000, expiry_margin_ms=100, max_wait_ms=90000, should_allow_timeout=True)
+    black_cfg = _engine_config("black", tmp_path / "black.yaml", time_control=TimeControlLimits(time_ms=30_000))
     white_cfg = _engine_config("white", tmp_path / "white.yaml")
 
     prepared = build_tournament_game_items(
@@ -45,8 +45,8 @@ def test_build_tournament_game_items_builds_specs_and_limits(tmp_path: Path) -> 
     assert prepared.white_item["instance_override"] == "ssh-b"
     assert prepared.black_item["extra_options"] == {"Threads": "1"}
     assert prepared.white_item["extra_options"] == {"Threads": "1"}
-    assert prepared.black_limits.time_ms == 60_000
-    assert prepared.white_limits.time_ms == 60_000
+    assert prepared.black_limits == base_tc.model_copy(update={"time_ms": 30_000})
+    assert prepared.white_limits == base_tc
 
 
 def test_build_tournament_game_items_rejects_missing_engine_path(tmp_path: Path) -> None:
